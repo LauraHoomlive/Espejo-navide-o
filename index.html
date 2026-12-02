@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <title>Espejo navideño — RK Quinta Avenida</title>
+<script>if (/[?&]pantalla=completa/.test(location.search)) document.documentElement.classList.add('full');</script>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body {
@@ -26,6 +27,8 @@
     background: #050a12;
     box-shadow: 0 30px 80px rgba(0,0,0,0.55);
   }
+  /* ?pantalla=completa -> the mirror fills the whole screen (for advertising screens) */
+  html.full #frame { width: 100vw; height: 100vh; max-height: none; aspect-ratio: auto; border-radius: 0; box-shadow: none; }
   video {
     position: absolute; inset: 0;
     width: 100%; height: 100%;
@@ -2697,6 +2700,8 @@ const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZ
 const BUCKET = "espejo-fotos";
 const SHARE_PAGE = 'https://laurahoomlive.github.io/Espejo-navide-o/foto.html';
 const SHARE_SHOW_MS = 120000;             // safety limit if nobody scans
+const QR_AWAY_MS = 10000;                 // QR disappears when nobody has been in front for this long
+let awaySince = 0;
 const SHARE_AFTER_SCAN_MS = 10000;        // QR disappears this long after it is scanned               // how long the QR stays on screen
 let lastPolaroidCanvas = null;
 let shareTimer = null;
@@ -3023,12 +3028,16 @@ function startRenderLoop() {
 
     if (isClose) {
       awayFrames = 0;
+      awaySince = 0;
       if (!idleImg.classList.contains('hidden')) idleImg.classList.add('hidden');
     } else {
       awayFrames++;
       if (awayFrames > 150) {
         idleImg.classList.remove('hidden');
       }
+      // nobody in front for 10 s: the QR goes away
+      if (!awaySince) awaySince = performance.now();
+      if (performance.now() - awaySince > QR_AWAY_MS && shareEl.classList.contains('show')) hideShare();
     }
 
     updatePhotoLogic(isClose);
