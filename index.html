@@ -2565,8 +2565,10 @@ hatImg.src = HAT_SRC;
 
 // ---------- canvas sizing ----------
 function resizeCanvas() {
-  canvas.width = canvas.clientWidth;
-  canvas.height = canvas.clientHeight;
+  // cap the drawing resolution so big screens (1080x1920) stay fluid; CSS scales it up
+  const k = Math.min(1, 1280 / Math.max(canvas.clientWidth, canvas.clientHeight, 1));
+  canvas.width = Math.round(canvas.clientWidth * k);
+  canvas.height = Math.round(canvas.clientHeight * k);
 }
 window.addEventListener('resize', resizeCanvas);
 
@@ -2787,7 +2789,7 @@ async function startShare() {
 }
 
 // ---------- photo sequence: ¡Sonríe! -> 5..1 -> flash -> save ----------
-const HOLD_MS = 5000;        // seconds the person must stay close before the sequence starts
+const HOLD_MS = 8000;        // seconds the person must stay close before the sequence starts
 const SMILE_MS = 1500;       // how long "¡Sonríe!" is shown
 const COUNT_FROM = 5;
 const countdownEl = document.getElementById('countdown');
@@ -2994,11 +2996,15 @@ async function runPhotoSequence() {
   photoState = 'cooldown';   // no new photo until the person walks away
 }
 
+let lastFaceCount = 0, countChangedAt = 0;
+const STABLE_MS = 3000;   // the group must keep the same number of faces for this long before the photo starts
 function updatePhotoLogic(close) {
   const now = performance.now();
+  const n = tracks.filter(t => t.alpha > 0.5).length;
+  if (n !== lastFaceCount) { lastFaceCount = n; countChangedAt = now; }
   if (close) {
     if (!closeSince) closeSince = now;
-    if (photoState === 'idle' && now - closeSince > HOLD_MS) runPhotoSequence();
+    if (photoState === 'idle' && now - closeSince > HOLD_MS && now - countChangedAt > STABLE_MS) runPhotoSequence();
   } else {
     if (photoState === 'running' && awayFrames > 45) cancelFlag = true;
     if (awayFrames > 150) {
@@ -3051,7 +3057,9 @@ function startRenderLoop() {
 let tracks = [];
 function updateTracks() {
   for (const t of tracks) {
-    const k = 0.08;   // slow glide: the hat feels anchored
+    // the further the face has moved, the faster the hat catches up
+    const dist = Math.hypot(t.tx - t.x, t.ty - t.y) / Math.max(t.tw, 1);
+    const k = Math.min(0.7, 0.2 + dist * 1.0);
     t.x += (t.tx - t.x) * k;
     t.y += (t.ty - t.y) * k;
     t.width += (t.tw - t.width) * k;
@@ -3077,13 +3085,13 @@ function feedTracks(boxes) {
       // so small jitters and head wobble don't shake it
       const move = Math.hypot((b.x + b.width / 2) - (t.tx + t.tw / 2), (b.y + b.height / 2) - (t.ty + t.th / 2));
       const grow = Math.abs(b.width - t.tw) / t.tw;
-      if (move > t.tw * 0.22 || grow > 0.2) {
+      if (move > t.tw * 0.07 || grow > 0.1) {
         t.tx = b.x; t.ty = b.y; t.tw = b.width; t.th = b.height;
       }
       t.miss = 0;
     } else {
       t.miss++;
-      if (t.miss > 5) t.alpha -= 0.1; // lost for a while: fade out
+      if (t.miss > 14) t.alpha -= 0.1; // lost for a while: fade out
     }
   }
   for (const b of free) {
@@ -3103,7 +3111,7 @@ async function startDetectionLoop() {
     return;
   }
 
-  const options = new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.35 });
+  const options = new faceapi.TinyFaceDetectorOptions({ inputSize: 256, scoreThreshold: 0.3 });
 
   async function tick() {
     try {
@@ -3149,7 +3157,7 @@ async function startDetectionLoop() {
     } catch (err) {
       setDebug('Error detectando: ' + err.message);
     }
-    setTimeout(tick, 30);
+    setTimeout(tick, 0);
   }
   tick();
 }
